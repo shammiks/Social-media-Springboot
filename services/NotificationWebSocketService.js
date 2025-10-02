@@ -5,7 +5,7 @@ import {
   addRealTimeNotification, 
   setConnectionStatus, 
   updateNotificationCounts,
-  fetchNotificationCounts 
+  // ❌ REMOVE fetchNotificationCounts import - we'll rely on optimistic updates
 } from '../redux/notificationSlice';
 
 class NotificationWebSocketService {
@@ -23,6 +23,7 @@ class NotificationWebSocketService {
   // Initialize the WebSocket connection
   connect(userId, token, dispatch) {
     if (this.isConnecting || (this.client && this.client.connected)) {
+      console.log('NotificationWS: Already connected or connecting');
       return;
     }
 
@@ -33,10 +34,9 @@ class NotificationWebSocketService {
     try {
       // Create STOMP client with SockJS
       const baseWsUrl = API_ENDPOINTS.BASE.replace('/api', '/ws/notifications');
-      // Include JWT token in URL query parameter as required by WebSocketHandshakeInterceptor
       const wsUrl = `${baseWsUrl}?token=Bearer_${token}`;
       
-      console.log('🔗 NotificationWebSocket connecting to:', `${baseWsUrl}?token=Bearer_${token.substring(0, 20)}...`);
+      console.log('NotificationWS: Connecting to:', `${baseWsUrl}?token=Bearer_${token.substring(0, 20)}...`);
       
       this.client = new Client({
         webSocketFactory: () => {
@@ -55,13 +55,16 @@ class NotificationWebSocketService {
         heartbeatOutgoing: 4000,
 
         onConnect: (frame) => {
+          console.log('NotificationWS: Connected successfully');
           this.isConnecting = false;
           this.reconnectAttempts = 0;
           
           if (this.dispatch) {
             this.dispatch(setConnectionStatus(true));
-            // Fetch latest notification counts on connect
-            this.dispatch(fetchNotificationCounts());
+            
+            // ✅ REMOVED: Don't fetch counts on connect
+            // The NotificationsScreen already fetches them on mount
+            // this.dispatch(fetchNotificationCounts()); 
           }
           
           // Subscribe to user-specific notifications
@@ -69,7 +72,7 @@ class NotificationWebSocketService {
         },
 
         onStompError: (frame) => {
-          console.error('NotificationWebSocket: STOMP error', frame);
+          console.error('NotificationWS: STOMP error', frame);
           this.isConnecting = false;
           
           if (this.dispatch) {
@@ -80,8 +83,7 @@ class NotificationWebSocketService {
         },
 
         onWebSocketError: (error) => {
-          console.error('NotificationWebSocket: WebSocket error', error);
-          console.error('NotificationWebSocket: Error details:', JSON.stringify(error, null, 2));
+          console.error('NotificationWS: WebSocket error', error);
           this.isConnecting = false;
           
           if (this.dispatch) {
@@ -90,10 +92,11 @@ class NotificationWebSocketService {
         },
 
         onWebSocketClose: (event) => {
-          // Connection closed
+          console.log('NotificationWS: Connection closed');
         },
 
         onDisconnect: () => {
+          console.log('NotificationWS: Disconnected');
           this.isConnecting = false;
           
           if (this.dispatch) {
@@ -108,7 +111,7 @@ class NotificationWebSocketService {
       this.client.activate();
       
     } catch (error) {
-      console.error('NotificationWebSocket: Connection error', error);
+      console.error('NotificationWS: Connection error', error);
       this.isConnecting = false;
       
       if (this.dispatch) {
@@ -122,53 +125,65 @@ class NotificationWebSocketService {
   // Subscribe to notification topics
   subscribeToNotifications() {
     if (!this.client || !this.client.connected || !this.userId) {
+      console.log('NotificationWS: Cannot subscribe - not ready');
       return;
     }
 
     try {
       // Subscribe to user-specific notifications
       const userTopic = `/topic/notifications/${this.userId}`;
+      console.log('NotificationWS: Subscribing to', userTopic);
       
       const subscription = this.client.subscribe(userTopic, (message) => {
         try {
           const notification = JSON.parse(message.body);
+          console.log('NotificationWS: Received new notification:', notification);
           
           if (this.dispatch) {
             // Add the notification to Redux store
+            // This will automatically update counts via the reducer
             this.dispatch(addRealTimeNotification(notification));
             
-            // Update notification counts
-            this.dispatch(fetchNotificationCounts());
+            // ✅ REMOVED: Don't fetch counts here
+            // The reducer already updates counts when adding a notification
+            // this.dispatch(fetchNotificationCounts());
             
             // Show system notification if app is in background
             this.showSystemNotification(notification);
           }
         } catch (error) {
-          console.error('NotificationWebSocket: Error processing notification', error);
+          console.error('NotificationWS: Error processing notification', error);
         }
       });
 
       this.subscriptions.set('notifications', subscription);
 
       // Subscribe to notification count updates
+      // This handles server-side count updates (like when marking read on another device)
       const countTopic = `/topic/notifications/${this.userId}/counts`;
+      console.log('NotificationWS: Subscribing to', countTopic);
       
       const countSubscription = this.client.subscribe(countTopic, (message) => {
         try {
           const counts = JSON.parse(message.body);
+          console.log('NotificationWS: Received count update:', counts);
           
           if (this.dispatch) {
+            // ✅ This is OK - it's a real-time update from the server
+            // But make sure your backend only sends this when counts actually change
             this.dispatch(updateNotificationCounts(counts));
           }
         } catch (error) {
-          // Error processing count update
+          console.error('NotificationWS: Error processing count update', error);
         }
       });
 
       this.subscriptions.set('counts', countSubscription);
       
+      console.log('NotificationWS: All subscriptions completed');
+      
     } catch (error) {
-      // Subscription error
+      console.error('NotificationWS: Subscription error', error);
     }
   }
 
@@ -181,15 +196,15 @@ class NotificationWebSocketService {
   // Handle reconnection logic
   handleReconnection() {
     if (this.reconnectAttempts >= this.maxReconnectAttempts) {
+      console.log('NotificationWS: Max reconnection attempts reached');
       return;
     }
 
     this.reconnectAttempts++;
+    console.log(`NotificationWS: Reconnection attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts}`);
     
     setTimeout(() => {
       if (this.userId && this.dispatch) {
-        // Note: We'd need to get the token again here in a real implementation
-        // For now, we'll just try to reactivate the existing client
         if (this.client && !this.client.connected) {
           this.client.activate();
         }
@@ -199,12 +214,14 @@ class NotificationWebSocketService {
 
   // Disconnect from WebSocket
   disconnect() {
+    console.log('NotificationWS: Disconnecting...');
+    
     // Unsubscribe from all topics
     this.subscriptions.forEach((subscription, topic) => {
       try {
         subscription.unsubscribe();
       } catch (error) {
-        // Error unsubscribing
+        console.error('NotificationWS: Error unsubscribing from', topic, error);
       }
     });
     
@@ -221,6 +238,8 @@ class NotificationWebSocketService {
     this.dispatch = null;
     this.reconnectAttempts = 0;
     this.isConnecting = false;
+    
+    console.log('NotificationWS: Disconnected');
   }
 
   // Check connection status

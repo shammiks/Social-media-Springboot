@@ -263,6 +263,7 @@ const UserProfileScreen = ({ route, navigation }) => {
   const [posts, setPosts] = useState([]);
   const [isFollowing, setIsFollowing] = useState(false);
   const [followersCount, setFollowersCount] = useState(0);
+  const [followingCount, setFollowingCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [followLoading, setFollowLoading] = useState(false); // NEW: Prevent duplicate follow requests
@@ -282,8 +283,16 @@ const UserProfileScreen = ({ route, navigation }) => {
 
   // IMPROVED: Better follow status checking with multiple fallback strategies
 const checkFollowStatus = async (targetUserId, headers) => {
-  if (!currentUserId || currentUserId === targetUserId) {
-    return { isFollowing: false, followersCount: 0 };
+  console.log('checkFollowStatus called:', { currentUserId, targetUserId });
+  
+  if (!currentUserId) {
+    console.log('No current user ID, returning defaults');
+    return { isFollowing: false, followersCount: 0, followingCount: 0 };
+  }
+  
+  if (String(currentUserId) === String(targetUserId)) {
+    console.log('Same user (own profile), returning defaults - should not be called for own profile');
+    return { isFollowing: false, followersCount: 0, followingCount: 0 };
   }
 
   const cacheKey = getFollowCacheKey(currentUserId, targetUserId);
@@ -291,6 +300,7 @@ const checkFollowStatus = async (targetUserId, headers) => {
 
   // Try to get fresh status from server
   try {
+    console.log('Fetching follow status from API for user:', targetUserId);
     
     const requestHeaders = {
       ...headers,
@@ -298,11 +308,15 @@ const checkFollowStatus = async (targetUserId, headers) => {
     };
     
     const response = await API.get(`${API_ENDPOINTS.FOLLOW}/status?followeeId=${targetUserId}`);
+    console.log('Follow status API response:', response.data);
     
     const freshStatus = {
       isFollowing: response.data.isFollowing || response.data.following || false,
-      followersCount: response.data.followersCount || 0
+      followersCount: response.data.followersCount || 0,
+      followingCount: response.data.followingCount || 0
     };
+    
+    console.log('Processed follow status:', freshStatus);
     
     // Update cache with fresh data
     setFollowCache(prev => new Map(prev).set(cacheKey, freshStatus));
@@ -321,6 +335,7 @@ const checkFollowStatus = async (targetUserId, headers) => {
         const fallbackStatus = {
           isFollowing: false, // Default to false since we can't check
           followersCount: followerCount,
+          followingCount: userProfileResponse.data.followingCount || 0,
           authError: false // Reset auth error since caching issues are fixed
         };
         
@@ -332,6 +347,7 @@ const checkFollowStatus = async (targetUserId, headers) => {
         const minimalStatus = { 
           isFollowing: false, 
           followersCount: 0,
+          followingCount: 0,
           authError: false // Reset auth error
         };
         setFollowAuthError(false); // Reset the error flag since backend is fixed
@@ -345,7 +361,8 @@ const checkFollowStatus = async (targetUserId, headers) => {
       
       const altStatus = {
         isFollowing: altResponse.data.isFollowing || altResponse.data.following || false,
-        followersCount: altResponse.data.followersCount || 0
+        followersCount: altResponse.data.followersCount || 0,
+        followingCount: altResponse.data.followingCount || 0
       };
       
       setFollowCache(prev => new Map(prev).set(cacheKey, altStatus));
@@ -429,7 +446,10 @@ const checkFollowStatus = async (targetUserId, headers) => {
 };
 
   const fetchProfileData = async (isRefresh = false) => {
+  console.log('=== fetchProfileData called ===', { isRefresh, userId, currentUserId });
+  
   if (!token) {
+    console.error('No token available');
     setError("Authentication required");
     handleAuthError();
     return;
@@ -441,12 +461,15 @@ const checkFollowStatus = async (targetUserId, headers) => {
     setError(null);
     if (!isRefresh) setLoading(true);
 
+    console.log('Fetching profile for:', { userId, username });
+    
     // Fetch profile
     const profileResponse = await API.get(
       getUserProfileEndpoint(userId, username)
     );
     
     const profileData = profileResponse.data;
+    console.log('Profile data received:', profileData);
     setProfile(profileData);
 
     // Fetch posts and bookmarks in parallel
@@ -472,24 +495,46 @@ const checkFollowStatus = async (targetUserId, headers) => {
   console.log('UserProfileScreen fetched posts:', postsWithBookmarks);
   setPosts(postsWithBookmarks);
 
-    // Handle follow status for other users
-    if (currentUserId && currentUserId !== profileData.id) {
+    // Handle follow status for other users vs own profile
+    console.log('Profile ID check:', { 
+      currentUserId: currentUserId, 
+      profileDataId: profileData.id, 
+      isOwnProfile: String(currentUserId) === String(profileData.id) 
+    });
+
+    if (currentUserId && String(currentUserId) !== String(profileData.id)) {
+      console.log('Fetching follow status for other user');
       const followResult = await checkFollowStatus(profileData.id, headers);
       
+      console.log('Follow result:', followResult);
       setIsFollowing(followResult.isFollowing);
       setFollowersCount(followResult.followersCount);
+      setFollowingCount(followResult.followingCount);
     } else {
-      // For own profile, just get follower count
+      console.log('Fetching counts for own profile');
+      // For own profile, get both follower and following counts
       try {
-        const followerCountResponse = await API.get(`${API_ENDPOINTS.FOLLOW}/count/followers/${profileData.id}`);
-        setFollowersCount(followerCountResponse.data || 0);
+        const [followerCountResponse, followingCountResponse] = await Promise.all([
+          API.get(`${API_ENDPOINTS.FOLLOW}/count/followers/${profileData.id}`),
+          API.get(`${API_ENDPOINTS.FOLLOW}/count/following/${profileData.id}`)
+        ]);
+        
+        const followerCount = followerCountResponse.data || profileData.followersCount || 0;
+        const followingCount = followingCountResponse.data || profileData.followingCount || 0;
+        
+        console.log('Own profile counts:', { followerCount, followingCount });
+        setFollowersCount(followerCount);
+        setFollowingCount(followingCount);
       } catch (countError) {
+        console.error('Error fetching own profile counts:', countError);
         setFollowersCount(profileData.followersCount || 0);
+        setFollowingCount(profileData.followingCount || 0);
       }
     }
 
   } catch (error) {
     console.error("Profile loading failed:", error.message);
+    console.error("Error details:", error);
     setError(error.message);
     
     if (error.response?.status === 401) {
@@ -502,6 +547,7 @@ const checkFollowStatus = async (targetUserId, headers) => {
       Alert.alert("Error", error.response?.data?.message || "Failed to load profile");
     }
   } finally {
+    console.log('fetchProfileData completed');
     setLoading(false);
     setRefreshing(false);
   }
@@ -865,7 +911,11 @@ const renderFollowButton = () => {
   };
 
   const onRefresh = () => {
+    console.log('=== Refresh triggered ===');
     setRefreshing(true);
+    // Clear follow cache to ensure fresh data
+    setFollowCache(new Map());
+    // Don't reset states to initial values - keep current data while refreshing
     fetchProfileData(true); // Pass true to indicate this is a refresh
   };
 
@@ -1143,7 +1193,7 @@ const renderFollowButton = () => {
               <Text style={styles.statText}>Followers</Text>
             </View>
             <View style={styles.statBox}>
-              <Text style={styles.statNumber}>0</Text>
+              <Text style={styles.statNumber}>{followingCount}</Text>
               <Text style={styles.statText}>Following</Text>
             </View>
           </View>

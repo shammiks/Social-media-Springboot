@@ -39,12 +39,12 @@ class NotificationSyncService {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
 
-      // Success - remove from sync queue and update counts
+      // Success - remove from sync queue
       this.syncQueue.delete(operationId);
       this.retryAttempts.delete(operationId);
       
-      // Fetch updated counts to ensure consistency
-      dispatch(fetchNotificationCounts());
+      // ✅ REMOVED: Don't fetch counts separately as the async thunk returns updated counts
+      // The markNotificationAsRead thunk now returns server counts directly
       
       return { success: true, notificationId };
       

@@ -101,9 +101,12 @@ const NotificationPopup = ({ navigation }) => {
         navigation.navigate('ShowProfile', { userId });
       } else if (url.includes('/comments/')) {
         const commentId = url.split('/comments/')[1];
-        // Navigate to post and highlight the comment
+        // Navigate to post and highlight the comment - entityId is now postId for reply notifications
         navigation.navigate('PostDetail', { postId: popupNotification.entityId, highlightCommentId: commentId });
       }
+    } else if (popupNotification.entityType === 'POST') {
+      // Direct navigation for notifications without actionUrl but with POST entityType
+      navigation.navigate('PostDetail', { postId: popupNotification.entityId });
     } else {
       // Navigate to notifications screen
       navigation.navigate('Notifications');

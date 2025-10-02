@@ -65,17 +65,28 @@ const PostDetailScreen = ({ route, navigation }) => {
         'Accept': 'application/json',
       };
 
-      // Get all posts and find the specific one (fallback approach)
-      const allPostsResponse = await API.get(
-        `/posts?page=0&size=100&sort=createdAt,desc`
-      );
-      
-      const allPosts = allPostsResponse.data?.content || allPostsResponse.data || [];
-      
-      // Find the specific post by ID
-      const foundPost = allPosts.find(post => 
-        post.id?.toString() === postId?.toString()
-      );
+      let foundPost = null;
+
+      // First, try to fetch the specific post by ID directly
+      try {
+        const specificPostResponse = await API.get(`/posts/${postId}`);
+        foundPost = specificPostResponse.data;
+        console.log('Successfully fetched post by ID:', foundPost?.id);
+      } catch (directFetchError) {
+        console.log('Direct post fetch failed, trying fallback approach:', directFetchError.message);
+        
+        // Fallback: Get all posts and find the specific one
+        const allPostsResponse = await API.get(
+          `/posts?page=0&size=100&sort=createdAt,desc`
+        );
+        
+        const allPosts = allPostsResponse.data?.content || allPostsResponse.data || [];
+        
+        // Find the specific post by ID
+        foundPost = allPosts.find(post => 
+          post.id?.toString() === postId?.toString()
+        );
+      }
       
       if (!foundPost) {
         throw new Error(`Post with ID ${postId} not found in posts list`);

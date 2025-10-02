@@ -47,31 +47,41 @@ const NotificationsScreen = ({ navigation }) => {
 
   const [loadingMore, setLoadingMore] = useState(false);
 
-  // Initialize WebSocket connection when screen focuses
-  useFocusEffect(
-    useCallback(() => {
-      if (user?.id && token) {
-        // Connect to WebSocket
-        NotificationWebSocketService.connect(user.id, token, dispatch);
-        
-        // Fetch initial notifications and counts
-        dispatch(fetchNotifications({ page: 0, size: 20 }));
-        dispatch(fetchNotificationCounts());
-        
-        // Mark all notifications as seen when viewing the screen, but only if there are unseen notifications
-        setTimeout(() => {
-          if (unseenCount > 0) {
-            dispatch(markAllAsSeen());
-          }
-        }, 1000); // Add a small delay to prevent race conditions
-      }
+ // Add state to track if we've marked as seen
+const [hasMarkedSeen, setHasMarkedSeen] = useState(false);
 
-      return () => {
-        // Don't disconnect WebSocket here as it should persist
-        // across screen navigations for real-time notifications
-      };
-    }, [dispatch, user?.id, token, unseenCount]) // Added unseenCount back but with timeout to prevent loops
-  );
+useFocusEffect(
+  useCallback(() => {
+    if (user?.id && token) {
+      // Only connect if not already connected
+      if (!connected) {
+        NotificationWebSocketService.connect(user.id, token, dispatch);
+      }
+      
+      // Fetch initial data only if we don't have any notifications
+      if (notifications.length === 0) {
+        dispatch(fetchNotifications({ page: 0, size: 20 }));
+        // Only fetch counts on initial load, not on every focus
+        dispatch(fetchNotificationCounts());
+      }
+      
+      // Mark as seen only once when screen is focused and there are unseen notifications
+      if (!hasMarkedSeen && unseenCount > 0) {
+        const timer = setTimeout(() => {
+          dispatch(markAllAsSeen());
+          setHasMarkedSeen(true);
+        }, 1000);
+        
+        return () => clearTimeout(timer);
+      }
+    }
+    
+    // Reset the flag when leaving the screen
+    return () => {
+      setHasMarkedSeen(false);
+    };
+  }, [dispatch, user?.id, token, connected, notifications.length, hasMarkedSeen])
+);
 
   // Handle pull-to-refresh
   const onRefresh = useCallback(async () => {
@@ -79,11 +89,8 @@ const NotificationsScreen = ({ navigation }) => {
       // Set refreshing state
       dispatch({ type: 'notifications/fetchNotifications/pending', meta: { arg: { page: 0 } } });
       
-      // Fetch fresh notifications and counts
-      await Promise.all([
-        dispatch(fetchNotifications({ page: 0, size: 20 })).unwrap(),
-        dispatch(fetchNotificationCounts()).unwrap()
-      ]);
+      // Only fetch notifications, don't override counts that may have been properly updated
+      await dispatch(fetchNotifications({ page: 0, size: 20 })).unwrap();
     } catch (error) {
       console.error('Failed to refresh notifications:', error);
     }
@@ -123,11 +130,13 @@ const NotificationsScreen = ({ navigation }) => {
           const userId = url.split('/users/')[1];
           navigation.navigate('ShowProfile', { userId });
         } else if (url.includes('/comments/')) {
-          // Handle comment navigation
+          // Handle comment navigation - for reply notifications, entityId is now postId
           const commentId = url.split('/comments/')[1];
-          // Navigate to the post with the comment highlighted
           navigation.navigate('PostDetail', { postId: notification.entityId, highlightCommentId: commentId });
         }
+      } else if (notification.entityType === 'POST') {
+        // Direct navigation for notifications without actionUrl but with POST entityType
+        navigation.navigate('PostDetail', { postId: notification.entityId });
       }
     } catch (error) {
       console.error('Failed to handle notification press:', error);
@@ -146,6 +155,9 @@ const NotificationsScreen = ({ navigation }) => {
           const commentId = url.split('/comments/')[1];
           navigation.navigate('PostDetail', { postId: notification.entityId, highlightCommentId: commentId });
         }
+      } else if (notification.entityType === 'POST') {
+        // Direct navigation for notifications without actionUrl but with POST entityType
+        navigation.navigate('PostDetail', { postId: notification.entityId });
       }
     }
   }, [dispatch, navigation]);

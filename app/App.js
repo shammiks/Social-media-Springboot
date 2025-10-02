@@ -11,7 +11,7 @@ import { View, Platform, StatusBar, Text, ActivityIndicator } from 'react-native
 import NotificationWebSocketService from '../services/NotificationWebSocketService';
 import WebSocketService from '../services/WebSocketService';
 import NotificationPopup from '../components/Notifications/NotificationPopup';
-import { fetchNotificationCounts } from '../redux/notificationSlice';
+// ✅ REMOVED: fetchNotificationCounts import - no longer needed
 import { loadChats } from '../redux/ChatSlice';
 import tokenManager from '../utils/tokenManager';
 import MigrationHelper from '../utils/migrationHelper';
@@ -66,7 +66,8 @@ const AuthLoader = () => {
         // Existing notification WebSocket
         try {
           NotificationWebSocketService.connect(user.id, effectiveToken, dispatch);
-          dispatch(fetchNotificationCounts());
+          // ✅ REMOVED: Don't fetch counts here as it overrides proper state updates
+          // The NotificationScreen and WebSocket service handle count management
           console.log('App: Notification WebSocket setup completed');
         } catch (error) {
           console.error('App: Failed to setup Notification WebSocket:', error);

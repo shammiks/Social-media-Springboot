@@ -1,5 +1,6 @@
 import API from '../utils/api';
 import { API_ENDPOINTS } from '../utils/apiConfig';
+import axios from 'axios';
 
 class NotificationApiService {
   constructor() {
@@ -69,10 +70,9 @@ class NotificationApiService {
   // Mark notification as read
   async markAsRead(token, notificationId) {
     try {
-      const response = await axios.post(
-        `${this.baseURL}/notifications/${notificationId}/read`,
-        {},
-        { headers: this.getAuthHeaders(token) }
+      const response = await API.post(
+        `/notifications/${notificationId}/read`,
+        {}
       );
       return response.data;
     } catch (error) {
@@ -83,10 +83,9 @@ class NotificationApiService {
   // Mark notification as unread
   async markAsUnread(token, notificationId) {
     try {
-      const response = await axios.post(
-        `${this.baseURL}/notifications/${notificationId}/unread`,
-        {},
-        { headers: this.getAuthHeaders(token) }
+      const response = await API.post(
+        `/notifications/${notificationId}/unread`,
+        {}
       );
       return response.data;
     } catch (error) {
@@ -97,10 +96,9 @@ class NotificationApiService {
   // Mark notification as seen
   async markAsSeen(token, notificationId) {
     try {
-      const response = await axios.post(
-        `${this.baseURL}/notifications/${notificationId}/seen`,
-        {},
-        { headers: this.getAuthHeaders(token) }
+      const response = await API.post(
+        `/notifications/${notificationId}/seen`,
+        {}
       );
       return response.data;
     } catch (error) {
@@ -111,10 +109,9 @@ class NotificationApiService {
   // Mark all notifications as read
   async markAllAsRead(token) {
     try {
-      const response = await axios.post(
-        `${this.baseURL}/notifications/mark-all-read`,
-        {},
-        { headers: this.getAuthHeaders(token) }
+      const response = await API.post(
+        `/notifications/mark-all-read`,
+        {}
       );
       return response.data;
     } catch (error) {
@@ -125,10 +122,9 @@ class NotificationApiService {
   // Mark all notifications as seen
   async markAllAsSeen(token) {
     try {
-      const response = await axios.post(
-        `${this.baseURL}/notifications/mark-all-seen`,
-        {},
-        { headers: this.getAuthHeaders(token) }
+      const response = await API.post(
+        `/notifications/mark-all-seen`,
+        {}
       );
       return response.data;
     } catch (error) {
@@ -139,10 +135,9 @@ class NotificationApiService {
   // Mark multiple notifications as read
   async markMultipleAsRead(token, notificationIds) {
     try {
-      const response = await axios.post(
-        `${this.baseURL}/notifications/mark-multiple-read`,
-        { notificationIds },
-        { headers: this.getAuthHeaders(token) }
+      const response = await API.post(
+        `/notifications/mark-multiple-read`,
+        { notificationIds }
       );
       return response.data;
     } catch (error) {
@@ -155,10 +150,7 @@ class NotificationApiService {
   // Get notification counts
   async getNotificationCounts(token) {
     try {
-      const response = await axios.get(
-        `${this.baseURL}/notifications/counts`,
-        { headers: this.getAuthHeaders(token) }
-      );
+      const response = await API.get(`/notifications/counts`);
       return response.data;
     } catch (error) {
       throw this.handleError(error);
@@ -168,10 +160,7 @@ class NotificationApiService {
   // Get notification counts by type
   async getNotificationCountsByType(token) {
     try {
-      const response = await axios.get(
-        `${this.baseURL}/notifications/counts/by-type`,
-        { headers: this.getAuthHeaders(token) }
-      );
+      const response = await API.get(`/notifications/counts/by-type`);
       return response.data;
     } catch (error) {
       throw this.handleError(error);
@@ -181,10 +170,7 @@ class NotificationApiService {
   // Get badge count (for app icon badge)
   async getBadgeCount(token) {
     try {
-      const response = await axios.get(
-        `${this.baseURL}/notifications/badge-count`,
-        { headers: this.getAuthHeaders(token) }
-      );
+      const response = await API.get(`/notifications/badge-count`);
       return response.data;
     } catch (error) {
       throw this.handleError(error);

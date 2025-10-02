@@ -72,15 +72,17 @@ export const markNotificationAsRead = createAsyncThunk(
       const token = auth.token;
 
       // Make the API call to mark as read
-      await API.post(
+      const response = await API.post(
         `${API_ENDPOINTS.BASE}/notifications/${notificationId}/read`,
         {}
       );
       
-      // After successful API call, fetch updated counts
-      dispatch(fetchNotificationCounts());
-      
-      return notificationId;
+      // Return the updated counts from the response instead of fetching separately
+      return {
+        notificationId,
+        unreadCount: response.data.unreadCount,
+        unseenCount: response.data.unseenCount
+      };
     } catch (error) {
       return rejectWithValue(error.response?.data?.message || 'Failed to mark notification as read');
     }
@@ -94,15 +96,17 @@ export const markNotificationAsSeen = createAsyncThunk(
       const { auth } = getState();
       const token = auth.token;
 
-      await API.post(
+      const response = await API.post(
         `${API_ENDPOINTS.BASE}/notifications/${notificationId}/seen`,
         {}
       );
       
-      // After successful API call, fetch updated counts
-      dispatch(fetchNotificationCounts());
-      
-      return notificationId;
+      // Return the updated counts from the response
+      return {
+        notificationId,
+        unreadCount: response.data.unreadCount,
+        unseenCount: response.data.unseenCount
+      };
     } catch (error) {
       return rejectWithValue(error.response?.data?.message || 'Failed to mark notification as seen');
     }
@@ -121,8 +125,7 @@ export const markAllAsRead = createAsyncThunk(
         {}
       );
       
-      // After successful API call, fetch updated counts and fresh notifications
-      dispatch(fetchNotificationCounts());
+      // Refresh notifications to get updated read status
       dispatch(fetchNotifications({ page: 0, size: 20 }));
       
       return response.data;
@@ -144,9 +147,7 @@ export const markAllAsSeen = createAsyncThunk(
         {}
       );
       
-      // After successful API call, fetch updated counts
-      dispatch(fetchNotificationCounts());
-      
+      // Return the response data directly instead of fetching counts again
       return response.data;
     } catch (error) {
       return rejectWithValue(error.response?.data?.message || 'Failed to mark all as seen');
@@ -161,14 +162,19 @@ export const deleteNotification = createAsyncThunk(
       const { auth } = getState();
       const token = auth.token;
 
-      await API.delete(
+      const response = await API.delete(
         `${API_ENDPOINTS.BASE}/notifications/${notificationId}`
       );
       
-      // After successful deletion, fetch updated counts
-      dispatch(fetchNotificationCounts());
+      // ✅ REMOVED: Don't fetch counts separately, use optimistic updates in reducer
+      // The reducer already handles count decrements when deleting notifications
       
-      return notificationId;
+      return {
+        notificationId,
+        // If your backend returns updated counts, use them, otherwise rely on optimistic updates
+        unreadCount: response.data?.unreadCount,
+        unseenCount: response.data?.unseenCount
+      };
     } catch (error) {
       return rejectWithValue(error.response?.data?.message || 'Failed to delete notification');
     }
@@ -254,12 +260,21 @@ const notificationSlice = createSlice({
     },
     
     // Update notification counts from WebSocket or API
-    updateNotificationCounts: (state, action) => {
-      const { unreadCount, unseenCount } = action.payload;
-      state.unreadCount = unreadCount || 0;
-      state.unseenCount = unseenCount || 0;
-    },
-    
+updateNotificationCounts: (state, action) => {
+  const payload = action.payload;
+  
+  // Handle both naming conventions from backend
+  const unreadCount = payload.unreadCount ?? payload.unread ?? 0;
+  const unseenCount = payload.unseenCount ?? payload.unseen ?? 0;
+  
+  // Only update if counts actually changed to prevent unnecessary re-renders
+  if (state.unreadCount !== unreadCount || state.unseenCount !== unseenCount) {
+    state.unreadCount = unreadCount;
+    state.unseenCount = unseenCount;
+    // Only log when counts actually change
+    console.log('Updated notification counts:', { unreadCount, unseenCount });
+  }
+},
     // Mark notification as read locally (optimistic update)
     markAsReadLocally: (state, action) => {
       const notificationId = action.payload;
@@ -419,14 +434,20 @@ const notificationSlice = createSlice({
         state.unreadNotifications = state.unreadNotifications.filter(n => n.id !== notificationId);
       })
       .addCase(markNotificationAsRead.fulfilled, (state, action) => {
-        // API call succeeded, optimistic update already applied
-        // Just ensure the state is consistent
-        const notificationId = action.payload;
+        // API call succeeded, update counts from server response
+        const { notificationId, unreadCount, unseenCount } = action.payload;
         const notification = state.notifications.find(n => n.id === notificationId);
         if (notification) {
           notification.isRead = true;
           notification.readAt = new Date().toISOString();
         }
+        
+        // Update counts from server response
+        state.unreadCount = unreadCount;
+        state.unseenCount = unseenCount;
+        
+        // Remove from unread notifications
+        state.unreadNotifications = state.unreadNotifications.filter(n => n.id !== notificationId);
       })
       .addCase(markNotificationAsRead.rejected, (state, action) => {
         // API call failed, revert optimistic update
@@ -456,12 +477,16 @@ const notificationSlice = createSlice({
         }
       })
       .addCase(markNotificationAsSeen.fulfilled, (state, action) => {
-        // API call succeeded, optimistic update already applied
-        const notificationId = action.payload;
+        // API call succeeded, update counts from server response
+        const { notificationId, unreadCount, unseenCount } = action.payload;
         const notification = state.notifications.find(n => n.id === notificationId);
         if (notification) {
           notification.isSeen = true;
         }
+        
+        // Update counts from server response
+        state.unreadCount = unreadCount;
+        state.unseenCount = unseenCount;
       })
       .addCase(markNotificationAsSeen.rejected, (state, action) => {
         // API call failed, revert optimistic update
@@ -516,12 +541,17 @@ const notificationSlice = createSlice({
         });
         state.unseenCount = 0;
       })
-      .addCase(markAllAsSeen.fulfilled, (state) => {
-        // API call succeeded, optimistic update already applied
+      .addCase(markAllAsSeen.fulfilled, (state, action) => {
+        // API call succeeded, update counts from server response
+        const { unreadCount, unseenCount } = action.payload;
+        
         state.notifications.forEach(notification => {
           notification.isSeen = true;
         });
-        state.unseenCount = 0;
+        
+        // Update counts from server response
+        state.unreadCount = unreadCount;
+        state.unseenCount = unseenCount;
       })
       .addCase(markAllAsSeen.rejected, (state, action) => {
         // API call failed - let next fetch restore correct state
@@ -552,12 +582,20 @@ const notificationSlice = createSlice({
         }
       })
       .addCase(deleteNotification.fulfilled, (state, action) => {
-        // API call succeeded, optimistic update already applied
-        const notificationId = action.payload;
+        // API call succeeded
+        const { notificationId, unreadCount, unseenCount } = action.payload;
         
         // Ensure notification is removed (double-check)
         state.notifications = state.notifications.filter(n => n.id !== notificationId);
         state.unreadNotifications = state.unreadNotifications.filter(n => n.id !== notificationId);
+        
+        // Only update counts if server provided them, otherwise optimistic update is already correct
+        if (unreadCount !== undefined) {
+          state.unreadCount = unreadCount;
+        }
+        if (unseenCount !== undefined) {
+          state.unseenCount = unseenCount;
+        }
       })
       .addCase(deleteNotification.rejected, (state, action) => {
         // API call failed - refetch to restore correct state
